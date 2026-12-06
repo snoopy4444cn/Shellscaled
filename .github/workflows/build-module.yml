@@ -1,0 +1,46 @@
+name: Build Shellscaled Module
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Target Android architecture'
+        required: true
+        default: 'arm64'
+        type: choice
+        options:
+          - arm64
+          - arm
+          - amd64
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: tailscale/go.mod
+
+      - name: Build module zip
+        env:
+          ARCH: ${{ inputs.arch || 'arm64' }}
+        run: |
+          if [ -z "$ANDROID_NDK_HOME" ] && [ -n "$ANDROID_NDK_LATEST_HOME" ]; then
+            export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          fi
+          echo "Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          python3 scripts/build.py --arch "$ARCH" --revision 0
+
+      - name: Upload module artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shellscaled-${{ inputs.arch || 'arm64' }}
+          path: dist/*
