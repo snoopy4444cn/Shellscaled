@@ -1,6 +1,9 @@
 name: Build Shellscaled Module
 
 on:
+  schedule:
+    # 每天北京时间 10:00 (UTC 02:00) 自动检查 Tailscale 官方新版本
+    - cron: '0 2 * * *'
   push:
     branches: [ main ]
   workflow_dispatch:
@@ -14,6 +17,14 @@ on:
           - arm64
           - arm
           - amd64
+      force:
+        description: 'Force build even if release already exists'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -23,13 +34,61 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 0
+
+      - name: Check latest upstream Tailscale version
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || 'false' }}
+        run: |
+          CURRENT_VER=$(tr -d '\r\n' < tailscale/VERSION.txt)
+          LATEST_TAG=$(git ls-remote --tags --refs https://github.com/tailscale/tailscale.git 'v[0-9]*.[0-9]*.[0-9]*' \
+            | awk '{print $2}' | sed 's|refs/tags/||' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -n 1)
+          LATEST_VER="${LATEST_TAG#v}"
+          echo "current_version=$CURRENT_VER" >> "$GITHUB_OUTPUT"
+          echo "latest_tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
+          echo "latest_version=$LATEST_VER" >> "$GITHUB_OUTPUT"
+
+          echo "Current submodule version: $CURRENT_VER"
+          echo "Latest upstream Tailscale: $LATEST_TAG"
+
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$FORCE" != "true" ]; then
+            if gh release view "$LATEST_TAG" >/dev/null 2>&1; then
+              echo "Release $LATEST_TAG already exists, skipping scheduled build."
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+
+      - name: Apply Android patches to latest upstream version
+        if: steps.check.outputs.should_build == 'true' && steps.check.outputs.latest_version != steps.check.outputs.current_version
+        run: |
+          BASE_TAG="v${{ steps.check.outputs.current_version }}"
+          TARGET_TAG="${{ steps.check.outputs.latest_tag }}"
+          cd tailscale
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/tailscale/tailscale.git || true
+          git fetch upstream tag "$BASE_TAG" tag "$TARGET_TAG" --depth 1
+          git diff "$BASE_TAG..HEAD" --output=/tmp/android-patches.patch
+          git checkout -B "auto-$TARGET_TAG" "$TARGET_TAG"
+          git apply --3way /tmp/android-patches.patch
+          git add -A
+          git commit -m "Apply Shellscaled Android patches on Tailscale $TARGET_TAG"
 
       - name: Setup Go
+        if: steps.check.outputs.should_build == 'true'
         uses: actions/setup-go@v5
         with:
           go-version-file: tailscale/go.mod
+          cache-dependency-path: tailscale/go.sum
 
       - name: Build module zip
+        if: steps.check.outputs.should_build == 'true'
         env:
           ARCH: ${{ inputs.arch || 'arm64' }}
         run: |
@@ -40,7 +99,22 @@ jobs:
           python3 scripts/build.py --arch "$ARCH" --revision 0
 
       - name: Upload module artifact
+        if: steps.check.outputs.should_build == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Shellscaled-${{ inputs.arch || 'arm64' }}
+          name: Shellscaled-${{ steps.check.outputs.latest_version }}-${{ inputs.arch || 'arm64' }}
           path: dist/*
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.should_build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.latest_tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "Shellscaled $TAG" \
+              --notes "Automated build of Shellscaled with upstream Tailscale $TAG."
+          fi
