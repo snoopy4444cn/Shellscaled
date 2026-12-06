@@ -27,14 +27,14 @@ import (
 	"time"
 )
 
-const releaseAPI = "https://api.github.com/repos/KyuubiRan/tailscale-android-cli/releases?per_page=20"
-const latestStableReleaseAPI = "https://api.github.com/repos/KyuubiRan/tailscale-android-cli/releases/latest"
+const releaseAPI = "https://api.github.com/repos/snoopy4444cn/Shellscaled/releases?per_page=20"
+const latestStableReleaseAPI = "https://api.github.com/repos/snoopy4444cn/Shellscaled/releases/latest"
 const binaryCompatibility = 1
 const maxPackageSize = 64 << 20
 const maxManifestSize = 16 << 10
 
 var stableVersionPattern = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$`)
-var binaryAssetPattern = regexp.MustCompile(`^Tailscale-([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})-r([1-9][0-9]{0,9})-(arm64|arm|amd64)\.binary\.json$`)
+var binaryAssetPattern = regexp.MustCompile(`^(?:Tailscale|Shellscaled)-([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})-r([1-9][0-9]{0,9})-(arm64|arm|amd64)\.binary\.json$`)
 var releaseTagPattern = regexp.MustCompile(`^android-v([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})-(dev\.|r)([1-9][0-9]{0,9})$`)
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -273,7 +273,7 @@ func assetMatches(asset releaseAsset, tag string, maximum int64) bool {
 	if asset.Size <= 0 || asset.Size > maximum || !strings.HasPrefix(asset.Digest, "sha256:") || !digestPattern.MatchString(strings.TrimPrefix(asset.Digest, "sha256:")) {
 		return false
 	}
-	expected := "https://github.com/KyuubiRan/tailscale-android-cli/releases/download/" + tag + "/" + asset.Name
+	expected := "https://github.com/snoopy4444cn/Shellscaled/releases/download/" + tag + "/" + asset.Name
 	return releaseTagPattern.MatchString(tag) && asset.URL == expected
 }
 
@@ -473,7 +473,7 @@ func (u *binaryUpdater) releaseCandidates(ctx context.Context) ([]binaryRelease,
 	parts := releaseTagPattern.FindStringSubmatch(latest.Tag)
 	if latest.Draft == nil || *latest.Draft || latest.Prerelease == nil || *latest.Prerelease ||
 		len(parts) != 4 || parts[2] != "r" || latest.PublishedAt.IsZero() ||
-		latest.HTMLURL != "https://github.com/KyuubiRan/tailscale-android-cli/releases/tag/"+latest.Tag {
+		latest.HTMLURL != "https://github.com/snoopy4444cn/Shellscaled/releases/tag/"+latest.Tag {
 		return nil, errUpdateInvalid
 	}
 	stable := latest.binaryRelease
